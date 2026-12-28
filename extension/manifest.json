@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "options_page": "options.html",
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "name": "PuffWorks · 云团工坊",
+  "version": "1.3.1",
+  "description": "让小伙伴们画出当前页面，追着鼠标轻轻弹跳。可更换队长和助手的名字与图片，默认点击图标开工。",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "云团工坊 · 开工或收队 · 底栏切换待机或常驻"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "commands": {
+    "_execute_action": {
+      "description": "召唤或收起云团工坊"
+    }
+  }
+}

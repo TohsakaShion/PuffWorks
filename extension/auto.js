@@ -1,0 +1,1 @@
+self.PuffWorks.run(true);

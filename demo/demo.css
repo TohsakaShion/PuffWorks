@@ -1,0 +1,132 @@
+:root {
+  --edge: clamp(22px, 3.75vw, 60px);
+  color: #193f3c;
+  background: #fffdf8;
+  font: 15px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body, p, h1, h2, h3 { margin: 0; }
+img, svg { display: block; }
+header {
+  background: #fffdf8;
+  border-bottom: 1px solid #dedfd7;
+}
+.bar, main { max-width: 1600px; margin: auto; padding-inline: var(--edge); }
+.bar, .brand, button, .tags, h2, footer { display: flex; align-items: center; }
+.bar { min-height: 78px; gap: 25px; }
+.brand { gap: 12px; white-space: nowrap; }
+.brand strong { font: bold 28px Georgia, serif; letter-spacing: -.02em; }
+.brand b {
+  font-size: 19px; font-weight: 800; letter-spacing: .05em;
+  border-left: 1px solid #bccdc5;
+  line-height: 1.1;
+  margin-left: 4px;
+  padding-left: 17px;
+}
+#tip { margin-left: auto; color: #46625c; text-wrap: balance; }
+button {
+  border: 0; border-radius: 25px;
+  padding: 11px 23px 11px 19px;
+  background: #145951; color: white;
+  line-height: 1.4;
+  font-family: inherit; font-size: 16px; font-weight: 700;
+  gap: 9px; white-space: nowrap; letter-spacing: .07em;
+  cursor: pointer;
+}
+button svg { width: 19px; height: 19px; fill: #ffe3a2; }
+button:hover { background: #103e3a; }
+button:disabled { cursor: wait; opacity: .7; }
+button[aria-pressed="true"] { background: #a14828; }
+button[aria-pressed="true"]:hover { background: #813515; }
+button[aria-pressed="false"] .stop, button[aria-pressed="true"] .start { display: none; }
+:focus-visible { outline: 3px solid #417aba; outline-offset: 4px; }
+.hero {
+  position: relative; overflow: hidden; width: 100%;
+  margin-top: 20px; border-radius: 18px;
+  background: #257485; color: #fffcf1;
+  aspect-ratio: 2400 / 560;
+}
+.hero img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.front {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: flex-start; justify-content: center;
+  padding-left: 4.6%;
+}
+.tags { gap: 12px; font-size: 14px; letter-spacing: .18em; }
+.tags span { font: italic bold 16px Georgia, serif; letter-spacing: .07em; color: #ffdf95; }
+.tags i { width: 40px; height: 1px; background: #ffe7bbcc; }
+h1 {
+  font: 900 clamp(34px, 4.5vw, 75px)/1.35 "Noto Serif SC", "Songti SC", serif;
+  letter-spacing: .1em; margin: .18em 0 .33em; text-shadow: 0 2px 3px #103f4b33;
+}
+.front p { font-size: clamp(15px, 1.25vw, 20px); font-weight: 600; letter-spacing: .09em; }
+h2 { margin: 24px 0 16px; gap: 12px; font-size: 22px; letter-spacing: .12em; }
+h2 svg { width: 25px; }
+h2 i { font: italic 16px Georgia, serif; color: #657b6c; letter-spacing: .03em; }
+#gallery { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 27px 22px; }
+.cover {
+  position: relative; aspect-ratio: 2;
+  overflow: hidden; border-radius: 12px; background: #d3dfde;
+}
+.cover img { width: 100%; height: 100%; object-fit: cover; }
+.cover span {
+  position: absolute; right: 12px; bottom: 11px;
+  font: 600 12px/1.6 Arial,sans-serif; color: white; letter-spacing: .04em;
+  background: #193536ad; border-radius: 5px; padding: 1px 7px;
+}
+h3 { font-size: 17px; margin: 9px 0 3px; letter-spacing: .035em; text-wrap: balance; }
+article p, footer { color: #58776f; font-size: 14px; letter-spacing: .04em; }
+footer { justify-content: space-between; margin: 32px 0 0; border-top: 1px solid #d3ded5; padding: 20px 0 135px; }
+footer a { color: #145951; text-underline-offset: 4px; }
+@media (max-width: 980px) {
+  .bar { gap: 17px; }
+  .brand b { display: none; }
+  #tip { font-size: 14px; }
+  #gallery { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 21px 17px; }
+}
+@media (max-width: 760px) {
+  :root { --edge: 16px; }
+  .bar { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; padding-block: 11px; }
+  .brand { gap: 7px; }
+  .brand strong { font-size: 22px; }
+  .brand img { width: 38px; height: 38px; }
+  #tip { grid-column: 1 / -1; grid-row: 2; margin: 0; font-size: 13px; }
+  button { font-size: 14px; padding: 9px 15px; gap: 6px; }
+  .hero { min-height: 158px; margin-top: 13px; border-radius: 13px; }
+  .hero img { object-position: 65% center; }
+  .front { background: linear-gradient(90deg, #103c4a8c, transparent 66%); }
+  .tags, .front p { font-size: 12px; letter-spacing: .03em; }
+  .tags span { font-size: 13px; }
+  h1 { font-size: clamp(26px, 5.7vw, 38px); }
+  h2 { margin: 19px 0 13px; font-size: 18px; }
+  h3 { font-size: 15px; }
+}
+@media (max-width: 540px) {
+  #gallery { grid-template-columns: minmax(0,1fr); }
+  .hero img { object-position: 78% center; }
+  .front { background: linear-gradient(90deg,#103c4ad9,transparent 72%); }
+  .tags { gap: 7px; }
+  .tags i { width: 18px; }
+  .front p { max-width: 176px; text-wrap: balance; }
+  .bar { gap: 5px; }
+  #tip { text-wrap: pretty; }
+}
+@media (max-width: 370px) {
+  :root { --edge: 12px; }
+  .brand strong { font-size: 19px; }
+  button { padding-inline: 12px; }
+  .hero img { object-position: 81% center; }
+}
+
+#saved { margin-left:auto; font-size:13px; font-weight:500; letter-spacing:0; white-space:nowrap; }
+@media (max-width:470px) { h2 i { display:none; } }
+.cover { position:relative; }
+button.heart {
+  position:absolute; right:11px; top:11px; z-index:2; padding:0; width:35px; height:35px;
+  display:grid; place-items:center; background:#fffcf3ee; color:#154746; font:700 22px/1 "Segoe UI Symbol",sans-serif;
+  box-shadow:0 2px 9px #18245526; transition:transform .16s;
+}
+button.heart[aria-pressed="true"] { background:#e95b64; color:white; }
+button.heart:hover { transform:scale(1.1); }
+button.heart:active { transform:scale(.9); }
