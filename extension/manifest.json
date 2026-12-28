@@ -6,8 +6,8 @@
     "https://*/*"
   ],
   "name": "云团工坊 · GPT 龙娘与 Dot",
-  "version": "1.3.1",
-  "description": "GPT 龙娘带着三只 Dot 搭网页。可换装、改名。角色灵感 @ZipZipPipe，非官方同人，主题仅限非商用。",
+  "version": "1.4.0",
+  "description": "GPT 龙娘带着会分身的 Dot 搭网页。可换装、改名。角色灵感 @ZipZipPipe，非官方同人，主题仅限非商用。",
   "permissions": [
     "activeTab",
     "scripting",

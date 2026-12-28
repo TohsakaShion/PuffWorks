@@ -48,6 +48,44 @@ for (const [i, [title, place]] of views.entries()) {
   gallery.appendChild(card);
 }
 
+// Apply options to this example only. No access to extension storage.
+const room = document.querySelector('#playroom');
+const banner = document.querySelector('.hero');
+const settings = new EventTarget();
+function readSettings() {
+  const [n, o, kick] = room.querySelectorAll('input[type=range]');
+  const hide = room.querySelector('#hide');
+  const labels = room.querySelectorAll('output');
+  labels[0].value = n.value === '0' ? '仅施工' : n.value + ' 只';
+  labels[1].value = o.value + '%';
+  labels[2].value = kick.value + '%';
+  settings.preferences = {
+    pwFollowerCount: n.valueAsNumber, pwFollowerOpacity: o.valueAsNumber,
+    pwImpulse: kick.valueAsNumber, pwFollowCursor: hide.checked
+  };
+  settings.dispatchEvent(new Event('change'));
+}
+room.addEventListener('input', readSettings);
+readSettings();
+room.querySelector('#try').addEventListener('click', () => {
+  if (document.getElementById('puffworks-stage')) PuffWorks.run(false);
+  PuffWorks.run(false, settings);
+});
+
+let restTimer;
+function clearRest() {
+  clearTimeout(restTimer);
+  banner.classList.remove('cursor-rest');
+}
+banner.addEventListener('pointermove', event => {
+  clearRest();
+  if (room.open && event.pointerType === 'mouse' && !event.target.closest('button')) {
+    restTimer = setTimeout(() => banner.classList.add('cursor-rest'), 1500);
+  }
+});
+banner.addEventListener('pointerleave', clearRest);
+room.addEventListener('toggle', clearRest);
+
 const toggle = document.querySelector('#toggle');
 const tip = document.querySelector('#tip');
 const isTouch = matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -63,12 +101,12 @@ function sync() {
 }
 if (window.PuffWorks && window.PuffArt && window.createCompanions) {
   toggle.disabled = false;
-  toggle.addEventListener('click', () => PuffWorks.run(false));
+  toggle.addEventListener('click', () => PuffWorks.run(false, settings));
   new MutationObserver(sync).observe(document.documentElement, { childList: true });
   sync();
   // The offline demo has a tab-only preference, separate from extension settings.
   try {
-    if (sessionStorage.getItem('pw-mode-preview-1') === 'on') PuffWorks.run(true);
+    if (sessionStorage.getItem('pw-mode-preview-1') === 'on') PuffWorks.run(true, settings);
   } catch { /* The demo still works manually with storage disabled. */ }
 } else {
   tip.textContent = '没有加载到动画。请先解压完整项目，保留 demo 和 extension 的相对位置。';

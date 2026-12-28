@@ -17,13 +17,13 @@ const range = values => Math.max(...values) - Math.min(...values);
 const mean = values => values.reduce((a, b) => a + b, 0) / values.length;
 const snapshot = sim => Array.from(sim.bodies, b => ({ ...b }));
 
-function create() {
+function create(...args) {
   // Identical initial randomness keeps the route comparison meaningful.
   let seed = 137;
   const math = Object.create(Math);
   math.random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 2 ** 32);
   const factory = source.runInNewContext({ Math: math });
-  return factory();
+  return factory(...args);
 }
 
 function follow(sim, hz, seconds, start, end = start) {
@@ -207,4 +207,80 @@ test('large pointer jumps, paused frames and tiny viewports keep the simulation 
       }
     }
   }
+});
+
+test('zero to five companions can move and receive copies without invalid indices', () => {
+  for (let n = 0; n <= 5; ++n) {
+    const sim = create(.37, n);
+    assert.equal(sim.bodies.length, n);
+    for (let t = 0; t < 32; ++t) {
+      const x = t % 2 ? 0 : width, y = t % 3 ? height : 0;
+      sim.advance(1 / 60, x, y, width, height, unit);
+      for (let id = 0; id < Math.max(1, n); ++id) {
+        sim.launch(id, 1, 0);
+        sim.absorb(id, -1, 0);
+      }
+      sim.bodies.forEach((b, id) => {
+        assert.equal(b.id, id);
+        assert.ok(Object.values(b).every(Number.isFinite));
+        assert.ok(b.x >= 0 && b.x <= width && b.y >= 0 && b.y <= height);
+        assert.ok(distance(b, {x, y}) < 3.61 * unit);
+      });
+    }
+  }
+  assert.equal(create(0, 2.5).bodies.length, 3);
+  assert.equal(create(0, 50000).bodies.length, 5);
+});
+
+test('all ten pairs in a five-companion group collide even with copy impulses off', () => {
+  for (let i = 0; i < 5; ++i) for (let j = i + 1; j < 5; ++j) {
+    const sim = create(0, 5, 0);
+    sim.advance(1 / 60, center.x, center.y, width, height, unit);
+    let side = -1;
+    for (const b of sim.bodies) {
+      const hit = b.id === i || b.id === j;
+      b.x = center.x + unit * (hit ? b.id === i ? -.5 : .5 : 1.8 * side++);
+      b.y = center.y + unit * (hit ? 1.4 : -1.4);
+      b.vx = b.id === i ? 450 : 0;
+      b.vy = 0;
+    }
+    sim.advance(1 / 240, center.x, center.y, width, height, unit);
+    assert.ok(sim.bodies[j].vx > 300, 'no impact between ' + i + ' and ' + j);
+  }
+});
+
+test('copy force is live, has a true zero and preserves the original default', () => {
+  for (const method of ['launch', 'absorb']) {
+    const current = scene([[0, 1.5], [-2, -1.2], [2, -1.2]]);
+    const before = snapshot(current);
+    current.setImpulse(0);
+    current[method](0, 1, 0);
+    assert.deepEqual(snapshot(current), before);
+    const delta = value => {
+      Object.assign(current.bodies[0], before[0]);
+      current.setImpulse(value);
+      current[method](0, 1, 0);
+      return current.bodies[0].x - before[0].x;
+    };
+    const base = delta(100);
+    assert.ok(Math.abs(base) > 1);
+    assert.equal(delta(undefined), base);
+    assert.ok(Math.abs(delta(200) - base * 2) < 1e-8);
+    assert.ok(Math.abs(delta(50) - base / 2) < 1e-8);
+    assert.equal(delta(500), delta(200));
+  }
+});
+
+test('repeated full strength launches and returns stay bounded even within a single frame', () => {
+  const sim = create(0, 1, 200);
+  sim.advance(1 / 60, center.x, center.y, width, height, unit);
+  for (let i = 0; i < 340; ++i) {
+    if (i % 2) sim.launch(0, 300, 400);
+    else sim.absorb(0, -300, -400);
+    const [b] = sim.bodies;
+    assert.ok(speed(b) <= 65 * unit + 1e-7);
+    assert.ok(distance(b, center) <= 3.6 * unit + 1e-7);
+  }
+  const after = follow(sim, 120, 2, center).flat();
+  assert.ok(after.every(b => Number.isFinite(b.strain) && Math.abs(b.strain) <= .28));
 });

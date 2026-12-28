@@ -1,5 +1,5 @@
 // PuffWorks · local, non-destructive page animations.
-self.PuffWorks = {run(auto){
+self.PuffWorks = {run(auto,preview){
 'use strict';
 const sheetTicket=auto&&window[Symbol.for('pw.crew.paper.1')];
 if(sheetTicket)sheetTicket.connect(begin);else begin(null);
@@ -59,9 +59,31 @@ sheet.replaceSync(`
  aside[inert],#handle[inert]{pointer-events:none}
  aside.mini{visibility:hidden}
  @media(max-width:676px){aside{gap:4px;padding:6px 8px;bottom:12px}section{gap:0;margin:0 3px}strong{display:none}button.primary{padding:0 11px}#modes{margin-right:0}}
- @media(max-width:490px){aside{gap:2px;padding:5px 6px}small,section{display:none}#mark{margin:0}#modes button{min-width:39px;padding:0 5px}button.primary{padding:0 9px}}
- @media(max-width:382px){aside{gap:1px;padding:5px 4px}button{min-width:26px;padding:0 2px}#mark{width:28px}#mark>canvas{width:29px;height:29px;top:1px}#modes{padding:2px}#modes button{min-width:35px;padding:0 4px}#fold{width:22px;min-width:22px}button.primary{font-size:12px;padding:0 7px}}
- @media(max-width:310px){aside{width:234px;flex-wrap:wrap;justify-content:center}#modes{margin:0 39px 0 20px}#mode-note{bottom:108px}}
+ aside{touch-action:none;cursor:grab;transform:translateX(-50%) rotate(var(--tilt,0rad))}
+ aside[data-grabbing],aside[data-grabbing] *{cursor:grabbing}
+ #dock-lock{min-width:26px;padding:0;color:#536593}
+ #dock-lock svg{width:16px;height:16px}
+ #dock-lock[aria-pressed=false]{background:#e8efff;color:var(--accent)}
+ @media(max-width:826px){strong{display:none}}
+ @media(max-width:520px){
+  aside{gap:2px;padding:5px 6px}
+  small,section strong{display:none}
+  section{display:block;margin:0;min-width:16px;height:28px;background:radial-gradient(circle,#9eaac8 1px,transparent 1.5px) center/8px 7px round}
+  #mark{margin:0}
+  #modes button{min-width:39px;padding:0 5px}
+  button.primary{padding:0 9px}
+ }
+ @media(max-width:415px){
+  aside{gap:1px;padding:5px 4px}
+  button{min-width:26px;padding:0 2px}
+  #mark{width:28px}
+  #mark>canvas{width:29px;height:29px;top:1px}
+  #modes{padding:2px}
+  #modes button{min-width:35px;padding:0 4px}
+  #fold,#dock-lock{width:22px;min-width:22px}
+  button.primary{font-size:12px;padding:0 7px}
+ }
+ @media(max-width:360px){aside{width:242px;flex-wrap:wrap;justify-content:center}#modes{margin:0 36px 0 12px}}
  @media(prefers-reduced-motion:reduce){#modes button,#handle{transition:none}}
 `);
 root.adoptedStyleSheets=[sheet];
@@ -77,10 +99,11 @@ const evs=new AbortController();
 function on(node,name,fn,capture=false,passive=false){node.addEventListener(name,fn,{signal:evs.signal,capture,passive})}
 let raf=0,ended=false,hold=false,fast=auto?2:1,time=0,previous=0,finish=0,intro=1.95;
 let dirty=false,reflow=false,width=0,height=0,dpr=1,D=29,night=false,ground,grid;
-let scrollFilm=null,bleed=0,canvasH=0,offset=0,scenes=[],barLeft=0;
+let scrollFilm=null,bleed=0,canvasH=0,offset=0,scenes=[];
 let pending=false,changeAt=0,lastScan=0,finished=false,moveAt=-1000;
 
-let group=self.createCompanions();
+let group,followerCount=3,followerOpacity=80,impulse=100;
+const readOpacity=value=>Number.isFinite(value)?clamp(value,0,100):80;
 let crewSize=17;
 let greeting=true;
 let seen=new WeakMap(),tasks=[],paths=[],count=0,scanId=0,history=[];
@@ -130,6 +153,8 @@ function beep(what,seed=0,force=false){
  if(force||now-lastEffect>=(what==='tap'?.062:.105)){sound(what,now,seed);lastEffect=now}
 }
 const glyphs={
+ locked:'M5 10H19V21H5Z M8 10V7A4 4 0 1 1 16 7V10 M12 14V17',
+ unlocked:'M5 10H19V21H5Z M8 10V7A4 4 0 1 1 16 7 M12 14V17',
  fold:'M5 6.5 10.5 12 5 17.5M12.5 6.5 18 12 12.5 17.5',peek:'M14.5 6 8.5 12 14.5 18',
  pause:'M8 5V19M16 5V19',play:'M6 4 20 12 6 20Z',
  replay:'M4 5V11H10 M4 11A8 8 0 1 1 5 16',close:'M6 6L18 18M6 18L18 6',
@@ -173,7 +198,7 @@ function setMode(active){
 function noteMode(text,warn=false,delay=2700){
  clearTimeout(noteTimer);
  modeNote.dataset.tone=warn?'warn':'';
- modeNote.textContent=text;modeNote.hidden=!text;
+ modeNote.textContent=text;modeNote.hidden=!text;placeNote();
  if(delay)noteTimer=setTimeout(()=>{modeNote.hidden=true},delay)
 }
 const previewKey='pw-mode-preview-1';
@@ -271,7 +296,18 @@ function setSound(next,feedback=false){
  startSound(feedback);
  if(feedback)beep('pop',1,true)
 }
-function soundPreference(changes,area){
+function applyPreferenceChanges(changes,area){
+ if(area==='local'&&!ended){
+  if(changes.pwFollowCursor)cursor.set(changes.pwFollowCursor.newValue);
+  if(changes.pwFollowerOpacity){
+   followerOpacity=readOpacity(changes.pwFollowerOpacity.newValue);
+   if(hold){dirty=true;wake()}
+  }
+  if(changes.pwImpulse){
+   impulse=changes.pwImpulse.newValue;
+   group?.setImpulse(impulse)
+  }
+ }
  if(area==='local'&&!ended&&changes[edgeKey]&&!grip&&!drop){edge=readEdge(changes[edgeKey].newValue);alignHandle()}
  if(area!=='local'||!changes.pwSound||ended)return;
  const next=changes.pwSound.newValue!==false;
@@ -459,7 +495,7 @@ on(handle,'pointerup',e=>{
  if(!dragged)return;
  e.preventDefault();e.stopPropagation();
  if(!g.loose){handle.style.transform=handle.style.opacity='';saveEdge();return}
- alignHandle();
+ alignHandle();moveDock(0,0);
  if(matchMedia('(prefers-reduced-motion: reduce)').matches){setFold(false,true);return}
  handle.inert=true;
  drop=liftPoint(e.clientX,e.clientY,dockPhysics.velocity(g.points,e.timeStamp));
@@ -485,9 +521,130 @@ on(handle,'keydown',e=>{
 });
 
 let tuck=0,foldFrame=0;
-function leftOfDock(){return (width-dock.offsetWidth)*.5}
+// An expanded dock has a page-local anchor. The independent translate leaves
+// folding and impact transforms in charge of their own scale and trajectory.
+const dockLock=button('解锁底栏',toggleDock);
+dockLock.id='dock-lock';
+dock.insertBefore(dockLock,fold);
+const dockPos={x:0,y:0,free:false,w:0,h:0,top:0};
+const calmDock=matchMedia('(prefers-reduced-motion: reduce)');
+let dockGrab=null,springFrame=0;
+function showDockLock(){
+ const free=dockPos.free;
+ icon(dockLock,free?'unlocked':'locked',free?'回到底部并锁定 · 方向键微调位置':'解锁底栏 · 长按名称可轻拉');
+ dockLock.setAttribute('aria-pressed',String(!free));
+ info.title=free?'拖动调整底栏位置':'长按轻拉，松手回弹';
+}
+showDockLock();
+function toggleDock(){
+ cancelDockGrab();
+ dockPos.free=!dockPos.free;showDockLock();
+ if(!dockPos.free)returnDock();
+}
+on(dockLock,'keydown',e=>{
+ if(!dockPos.free||dockGrab||e.altKey||e.ctrlKey||e.metaKey)return;
+ const delta={ArrowLeft:[-20,0],ArrowRight:[20,0],ArrowUp:[0,-20],ArrowDown:[0,20],Home:[-dockPos.x,-dockPos.y]}[e.key];
+ if(!Array.isArray(delta))return;
+ e.preventDefault();e.stopPropagation();moveDock(dockPos.x+delta[0],dockPos.y+delta[1])
+});
+function measureDock(){
+ const p=dockPos;
+ p.w=dock.offsetWidth;p.h=dock.offsetHeight;p.top=dock.offsetTop;
+ moveDock(p.x,p.y)
+}
+function placeNote(){
+ if(modeNote.hidden)return;
+ const p=dockPos,pad=modeNote.offsetWidth/2+8,h=modeNote.offsetHeight;
+ const y=p.top+p.y,top=y>h+16?y-h-12:y+p.h+12;
+ modeNote.style.left=clamp(width/2+p.x,pad,width-pad)+'px';
+ modeNote.style.bottom='auto';modeNote.style.top=clamp(top,6,max(6,height-h-6))+'px'
+}
+function moveDock(x,y,tilt=0){
+ const p=dockPos,room=(width-p.w)/2,clear=abs(tilt)*p.w/2;
+ // Leave a berth beside the bar for the leader, or above it on small screens.
+ p.x=clamp(x,min(0,(width>730?96:8)-room),max(0,room-8));
+ p.y=clamp(y,min(0,(width>730?52:86)+clear-p.top),max(0,height-p.top-p.h-7-clear));
+ dock.style.translate=(p.x||p.y)?p.x*(1-tuck)+'px '+p.y*(1-tuck)+'px':'';
+ dock.style.setProperty('--tilt',tilt+'rad');
+ placeNote();flight.layout=true;
+ if(hold&&!ended){dirty=true;wake()}
+}
+function dockOrigin(stamp=time,bob=0){
+ const p=dockPos,move=greeting?step(stamp,1.56,2.85):1;
+ const x=(width-p.w)/2+p.x+(width>730?-48:34);
+ const y=width>730?height-69+p.y:p.top-47+p.y;
+ return [mix(mix(width/2,max(width>730?48:38,x),move),targetX(),tuck),
+         mix(mix(height/2+10,y,move)+bob,targetY(),tuck)]
+}
+function returnDock(vx=0,vy=0,angle=0){
+ cancelAnimationFrame(springFrame);springFrame=0;
+ const {x,y}=dockPos,t0=performance.now();
+ if(calmDock.matches||!(x||y||angle)){moveDock(0,0);return}
+ // Closed-form damped spring: the same overshoot at every refresh rate.
+ const far=hypot(x,y)>25;
+ function spring(now){
+  const t=max(0,(now-t0)/1000);
+  if(t>=(far?.34:.58)||calmDock.matches){springFrame=0;moveDock(0,0);return}
+  const decay=Math.exp(-11*t),s=decay*sin(18*t)/18;
+  const k=far?1-step(t,0,.34):decay*cos(18*t)+11*s;
+  moveDock(x*k+vx*s,y*k+vy*s,angle*decay*(cos(21*t)+.52*sin(21*t)));
+  springFrame=requestAnimationFrame(spring)
+ }
+ springFrame=requestAnimationFrame(spring)
+}
+function dragDock(e){
+ const g=dockGrab;
+ if(!g||g.id!==e.pointerId)return;
+ grabSample(g,e);
+ if(!g.active)return;
+ const dx=e.clientX-g.x,dy=e.clientY-g.y,r=hypot(dx,dy);
+ if(dockPos.free){moveDock(g.left+dx,g.top+dy);return}
+ const pull=24*Math.tanh(r/48)/(r||1);
+ g.angle=calmDock.matches?0:(dx+dy*g.arm)*pull*.00052;
+ moveDock(dx*pull,dy*pull,g.angle)
+}
+function cancelDockGrab(){
+ const g=dockGrab;
+ dockGrab=null;cancelAnimationFrame(springFrame);springFrame=0;
+ if(g){
+  clearTimeout(g.timer);delete dock.dataset.grabbing;
+  if(dock.hasPointerCapture(g.id))dock.releasePointerCapture(g.id)
+ }
+ if(!ended&&!dockPos.free)moveDock(0,0)
+}
+on(dock,'pointerdown',e=>{
+ if(!e.isPrimary||e.button!==0||dockGrab||foldFrame||drop||tuck||e.target.closest('button'))return;
+ cancelDockGrab();measureDock();
+ e.preventDefault();e.stopPropagation();dock.setPointerCapture(e.pointerId);
+ const x=e.clientX,y=e.clientY;
+ const g=dockGrab={x,y,id:e.pointerId,arm:clamp((x-width/2)*2/dockPos.w,-1,1),
+  left:dockPos.x,top:dockPos.y,points:[{x,y,t:e.timeStamp}]};
+ function beginDrag(){
+  if(dockGrab!==g)return;
+  g.active=true;dock.dataset.grabbing='';
+  const last=g.points[g.points.length-1];
+  if(last.x!==x||last.y!==y)dragDock({pointerId:g.id,clientX:last.x,clientY:last.y,timeStamp:last.t})
+ }
+ if(dockPos.free)beginDrag();else g.timer=setTimeout(beginDrag,200)
+});
+on(dock,'pointermove',dragDock);
+on(dock,'click',e=>{if(!e.target.closest('button'))e.stopPropagation()});
+on(dock,'pointerup',e=>{
+ const g=dockGrab;
+ if(!g||e.pointerId!==g.id)return;
+ dragDock(e);e.preventDefault();e.stopPropagation();
+ clearTimeout(g.timer);dockGrab=null;delete dock.dataset.grabbing;
+ if(!g.active||dockPos.free)return;
+ const v=dockPhysics.velocity(g.points,e.timeStamp);
+ returnDock(v.vx*.065,v.vy*.065,g.angle)
+});
+for(const name of ['lostpointercapture','pointercancel'])on(dock,name,e=>{
+ if(dockGrab?.id===e.pointerId)cancelDockGrab()
+});
+on(window,'blur',cancelDockGrab);
 function placeFold(fraction){
  tuck=fraction;
+ if(dockPos.free)moveDock(dockPos.x,dockPos.y);
  const a=1-.94*tuck;
  dock.style.transform=tuck?'translate3d(calc(-50% + '+(tuck*(targetX()-width*.5))+'px),'+((targetY()-height+43)*tuck)+'px,0) scale('+a+','+(1-.48*tuck)+')':'';
  dock.style.opacity=String(1-step(tuck,.43,.97));
@@ -498,7 +655,7 @@ function placeFold(fraction){
  if(hold&&!ended){dirty=true;wake()}
 }
 function setFold(collapsed,instant=false){
- cancelGrip();resetDrop();alignHandle();
+ cancelDockGrab();cancelGrip();resetDrop();alignHandle();
  cancelAnimationFrame(foldFrame);
  modeNote.hidden=true;
  const origin=tuck,target=collapsed?1:0;
@@ -531,9 +688,9 @@ function update(){
  fill.style.transform='scaleX('+fraction.toFixed(3)+')';
 }
 function close(){
- if(ended)return;ended=true;cancelGrip();resetDrop();cancelAnimationFrame(foldFrame);clearTimeout(noteTimer);early?.release();early=null;evs.abort();cancelAnimationFrame(raf);
+ if(ended)return;ended=true;cancelDockGrab();cancelGrip();resetDrop();cancelAnimationFrame(foldFrame);clearTimeout(noteTimer);early?.release();early=null;evs.abort();cancelAnimationFrame(raf);
  clearFeed();changes.disconnect();scrollFilm?.cancel();dropSound();host.remove();delete window[key];
- try{if(runtime?.id)chrome.storage?.onChanged.removeListener(soundPreference)}catch{}
+ try{if(runtime?.id)chrome.storage?.onChanged.removeListener(applyPreferenceChanges)}catch{}
 
 }
 
@@ -681,7 +838,9 @@ function assign(first=false,renew=false){
  }
  if(first){
   count=crewSize;
-  history=Array.from({length:count},(_,i)=>({parent:i%3,x:0,y:0,bounce:0,trip:null,job:null}));
+  // With zero visible companions the leader is the sole launch point.
+  const origins=max(1,group.bodies.length);
+  history=Array.from({length:count},(_,i)=>({parent:i%origins,x:0,y:0,bounce:0,trip:null,job:null}));
   finish=intro+.95;scanId=0
  }
  if(!renew&&!fresh.length)return;
@@ -754,7 +913,7 @@ function assign(first=false,renew=false){
 // Keep the track near the viewport. It never enlarges the document's scroll area.
 function size(keepOrbit=false){
  if(!keepOrbit)resetOrbit();
- width=host.clientWidth||innerWidth;height=host.clientHeight||innerHeight;
+ width=host.clientWidth||innerWidth;height=host.clientHeight||innerHeight;measureDock();
  alignHandle();
  scrollFilm?.cancel();scrollFilm=null;
  if((!finished||watching)&&typeof ScrollTimeline==='function'&&document.scrollingElement){
@@ -792,8 +951,8 @@ function reset(){
  reflow=dirty=finished=false;moveAt=-1000;
  if(tuck||foldFrame)setFold(false,true);curtain.style.opacity='0';
  time=0;seen=new WeakMap();previous=0;lastEffect=-1;pointer.last=-200;
- size();assign(true);
- group=self.createCompanions(Math.random());stepBuddies(.01);
+ group=self.createCompanions(Math.random(),followerCount,impulse);
+ size();assign(true);stepBuddies(.01);
  update();
  runtime?.onMessage?.addListener(stopOnStandby);
  prepareFeed();
@@ -1136,27 +1295,52 @@ function pointerTarget(){
  return [min(width*.5+310,width-2.1*D),max(D,height-3.8*D)]
 }
 function stepBuddies(dt){
+ if(!group.bodies.length)return;
  const [x,y]=pointerTarget();
  group.advance(dt,x,y,width,height,D)
 }
 function enterOrbit(){
  flight.w=flight.h=ceil(10*D);
- flightCanvas(flying,flight.w,flight.h);flightCanvas(leading,146,164);
+ if(group.bodies.length)flightCanvas(flying,flight.w,flight.h);
+ flightCanvas(leading,146,164);
  flight.live=flight.layout=true;flight.clock=null;
  flight.lastX=flight.lastY=NaN;
 }
+// The idle canvas contains only followers. During construction they share
+// a surface with painters, so composite each complete sprite in a small tile.
+let followerTile;
 function drawParents(g,t){
+ const alpha=followerOpacity/100*cursor.alpha;
+ const tile=g!==flying&&alpha<1;
+ if(g===flying&&flight.alpha!==alpha){
+  ring.style.opacity=String(alpha);flight.alpha=alpha
+ }
+ if(!group.bodies.length||!alpha)return;
+ const radius=ceil(D*1.9*dpr),half=radius/dpr;
+ if(tile){
+  if(!followerTile)followerTile=$('canvas').getContext('2d');
+  if(followerTile.canvas.width!==2*radius){
+   followerTile.canvas.width=followerTile.canvas.height=2*radius;
+   followerTile.setTransform(dpr,0,0,dpr,radius,radius);
+   followerTile.lineCap='round';followerTile.lineJoin='round'
+  }
+  g.save();g.globalAlpha*=alpha
+ }
+ const pen=tile?followerTile:g;
  for(const b of group.bodies){
   const i=b.id,scale=greeting?step(time,.1+i*.085,.48+i*.085):1;
   if(scale<=0)continue;
   const [x,y]=home({parent:i}),size=scale*D*(1.09+.055*cos(i*3.7)+.085*b.glow);
-  const k=1+b.strain;
-  g.save();g.translate(x,y);g.rotate(b.angle);g.scale(k,1/k);g.rotate(-b.angle);
-  puff(g,0,0,size,t,i,clamp(b.vx,-615,615),clamp(b.vy,-615,615),0,0,
+  const k=1+b.strain,u=tile?0:x,v=tile?0:y;
+  if(tile)pen.clearRect(-half,-half,2*half,2*half);
+  pen.save();pen.translate(u,v);pen.rotate(b.angle);pen.scale(k,1/k);pen.rotate(-b.angle);
+  puff(pen,0,0,size,t,i,clamp(b.vx,-615,615),clamp(b.vy,-615,615),0,0,
     b.glow>.52?.7:0,(pointer.x-x)/380,(pointer.y-y)/340);
-  g.restore();
-  if(b.glow>0)star(g,x+size*.49,y-size*(.76-.22*b.glow),4.1*sin(PI*b.glow),'#f8bc49');
+  pen.restore();
+  if(b.glow>0)star(pen,u+size*.49,v-size*(.76-.22*b.glow),4.1*sin(PI*b.glow),'#f8bc49');
+  if(tile)g.drawImage(pen.canvas,x-half,y-half,2*half,2*half)
  }
+ if(tile)g.restore()
 }
 
 function orbitFrame(d){
@@ -1165,19 +1349,20 @@ function orbitFrame(d){
  // Keep idle motion at normal speed even during automatic 2x playback.
  f.clock=f.clock==null?time:f.clock+d;
  if(f.layout){
-  f.layout=false;barLeft=leftOfDock();
-  f.cx=floor(mix(width>730?max(48,barLeft-48):41,targetX(),tuck)-73);
-  f.cy=floor(mix(height-(width>730?69:115),targetY(),tuck)-82);
+  const [cx,cy]=dockOrigin(f.clock);
+  f.layout=false;f.cx=floor(cx-73);f.cy=floor(cy-82);
   chief.style.transform='translate3d('+f.cx+'px,'+f.cy+'px,0)';
  }
- [f.x,f.y]=pointerTarget();
- const x=Math.round(f.x-f.w/2),y=Math.round(f.y-f.h/2);
- if(f.lastX!==x||f.lastY!==y){
-  ring.style.transform='translate3d('+x+'px,'+y+'px,0)';f.lastX=x;f.lastY=y
+ if(group.bodies.length){
+  [f.x,f.y]=pointerTarget();
+  const x=Math.round(f.x-f.w/2),y=Math.round(f.y-f.h/2);
+  if(f.lastX!==x||f.lastY!==y){
+   ring.style.transform='translate3d('+x+'px,'+y+'px,0)';f.lastX=x;f.lastY=y
+  }
+  const sx=ring.width/f.w,sy=ring.height/f.h;
+  flying.setTransform(sx,0,0,sy,-x*sx,-y*sy);flying.clearRect(x,y,f.w,f.h);
+  moveTeam(d,f.clock,flying);
  }
- const sx=ring.width/f.w,sy=ring.height/f.h;
- flying.setTransform(sx,0,0,sy,-x*sx,-y*sy);flying.clearRect(x,y,f.w,f.h);
- moveTeam(d,f.clock,flying);
  // The leader bobs and blinks at the side of the controls.
  const lx=chief.width/146,ly=chief.height/164;
  leading.setTransform(lx,0,0,ly,-f.cx*lx,-f.cy*ly);leading.clearRect(f.cx,f.cy,146,164);
@@ -1199,9 +1384,7 @@ function drawLeader(ink=stageInk,stamp=time){
  const move=greeting?step(time,1.56,2.85):1,end=step(time,finish,finish+.56);
  const big=clamp(min(width*.245,height*.218),90,171);
  const s=width>730?81:60;
- const lead0=[width*.5,height*.5+10],lead1=width>730?[max(48,barLeft-48),height-69]:[41,height-115];
- const x=mix(mix(lead0[0],lead1[0],move),targetX(),tuck);
- const y=mix(mix(lead0[1],lead1[1],move)+3.5*sin(4*time),targetY(),tuck);
+ const [x,y]=dockOrigin(time,3.5*sin(4*time));
  const h=mix(mix(big,s,move),22,tuck),w=h*.832;
  ink.save();ink.shadowColor='#40376638';ink.shadowBlur=3;ink.shadowOffsetY=2;
  sprite(ink,'leader',x,y,h,time);ink.restore();
@@ -1222,7 +1405,7 @@ function drawLeader(ink=stageInk,stamp=time){
  }
 }
 // A task borrows a slot in the animation pool. Between tasks it has no
-// visible copy. A new copy emerges from one of the three moving originals.
+// visible copy. Each new copy leaves a moving companion or the leader.
 function moveTeam(dt,stamp,ink=stageInk){
  if(!watching)for(let i=0;i<count;i++){
   const bob=history[i],path=paths[i];
@@ -1264,10 +1447,12 @@ function moveTeam(dt,stamp,ink=stageInk){
 }
 function home(b){
  const p=group.bodies[b.parent];
+ if(!p)return dockOrigin();
  if(!greeting||time>=2.45)return [p.x,p.y];
- const a=step(time,1.39,2.45),i=p.id;
+ const a=step(time,1.39,2.45),n=group.bodies.length;
  const wing=min(width*.30,max(98,height*.154));
- return [mix(width*.5+(i-1)*wing,p.x,a),mix(height*.5+(i===1?wing:wing*.28),p.y,a)]
+ const angle=n===1?0:PI*(p.id/(n-1)-.5);
+ return [mix(width*.5+sin(angle)*wing,p.x,a),mix(height*.5+wing*(.28+.72*cos(angle)),p.y,a)]
 }
 
 // The observer identifies nearby cards. Scroll events also sample the exposed
@@ -1492,7 +1677,7 @@ function measureCards(){
 // Clone slots are reusable. Each copy always returns to its moving parent.
 function hasTrips(){return history.some(b=>b.trip)}
 function sendCrew(wants){
- const free=[],load=[0,0,0];
+ const free=[],load=Array(max(1,group.bodies.length)).fill(0);
  for(let i=0;i<count;i++){
    const b=history[i],t=b.trip;
    if(!t){free.push(i);continue}
@@ -1649,7 +1834,6 @@ function tickCards(dt){
  if(curtain.width<=1)size(true);
  lastPaint=time;
  if(belt.style.visibility!=='visible')belt.style.visibility='visible';
- if(!orbit)barLeft=leftOfDock();
  align();ink.clearRect(0,-offset,width,canvasH);
  if(cards.length)paper.clearRect(0,-offset,width,canvasH);
  else curtain.style.opacity='0';
@@ -1659,7 +1843,6 @@ function tickCards(dt){
  wake()
 }
 function render(dt){
- barLeft=leftOfDock();
  align();
  ink.clearRect(0,-offset,width,canvasH);
  if(!finished)paint();
@@ -1678,6 +1861,7 @@ function tick(now){
  if(document.hidden||(hold&&!dirty))return;
  // Update the moving companions on every animation frame.
  const dt=previous?clamp((now-previous)/1000,0,.06):.016;previous=now;
+ cursor.step(dt);
  if(!hold)stepBuddies(dt);
  if(watching){tickCards(dt);return}
  const resize=reflow;
@@ -1703,17 +1887,100 @@ function scroll(){
  dirty=true;moveAt=performance.now();wake()
 }
 
+// Detect the actual CSS cursor, never just the time since the last movement.
+// A player can hide its pointer without sending another pointer event.
+function cursorWatcher(){
+ let enabled=true,outside=false,blurred=false,known=false,hover=null;
+ let timer=0,goal=1,opacity=1,quick=false,lastCheck=0;
+ const motion=matchMedia('(prefers-reduced-motion: reduce)');
+ function sample(){
+  clearTimeout(timer);timer=0;quick=false;
+  if(ended||document.hidden)return;
+  lastCheck=performance.now();
+  let hidden=false;
+  if(enabled&&group.bodies.length){
+   hidden=outside||blurred||!!document.pointerLockElement;
+   if(hover&&!hover.matches(':hover'))hover=null;
+   if(!hidden&&(known||hover)){
+    let target=known?document.elementFromPoint(pointer.x,pointer.y):hover;
+    if(known){
+     // Follow open shadow trees, without reading any frame's document.
+     while(target?.shadowRoot?.elementFromPoint){
+      const child=target.shadowRoot.elementFromPoint(pointer.x,pointer.y);
+      if(!child||child===target||!target.shadowRoot.contains(child))break;
+      target=child
+     }
+    }
+    // An embedded document does not forward mouse movement to this page.
+    hidden=!!target&&target!==host&&(target.localName==='iframe'||getComputedStyle(target).cursor==='none');
+    timer=setTimeout(sample,140)
+   }
+  }
+  const next=hidden?0:1;
+  if(next===goal&&(!hold||opacity===goal))return;
+  goal=next;
+  if(hold||motion.matches)opacity=goal;
+  if(hold){dirty=true;wake()}
+ }
+ function soon(){
+  if(!enabled||quick||!group.bodies.length)return;
+  clearTimeout(timer);quick=true;timer=setTimeout(sample,0)
+ }
+ function enter(ev){
+  if(ev.pointerType==='touch')return;
+  const resume=outside||blurred||!known;
+  outside=blurred=false;known=true;hover=null;
+  if(resume||(!goal&&performance.now()-lastCheck>=40))soon()
+ }
+ function leave(ev){
+  if(ev.pointerType==='touch'||ev.relatedTarget!=null)return;
+  outside=true;soon()
+ }
+ return {
+  bind(value){
+   enabled=value!==false;
+   if(enabled&&group.bodies.length&&!known){
+    const path=document.querySelectorAll(':hover');
+    hover=path[path.length-1]||null;
+   }
+   on(window,'pointerover',ev=>{
+    if(ev.pointerType!=='touch'){pointer.x=ev.clientX;pointer.y=ev.clientY;enter(ev)}
+   },true,true);
+   on(window,'pointermove',ev=>{
+    pointer.x=ev.clientX;pointer.y=ev.clientY;pointer.last=time;
+    enter(ev)
+   },true,true);
+   on(window,'pointerout',leave,true,true);
+   on(window,'blur',()=>{blurred=true;soon()});
+   on(window,'focus',()=>{blurred=false;soon()});
+   on(document,'pointerlockchange',soon);
+   on(document,'fullscreenchange',soon);
+   on(document,'visibilitychange',sample);
+   evs.signal.addEventListener('abort',()=>{clearTimeout(timer);hover=null},{once:true});
+   sample()
+  },
+  set(value){enabled=value!==false;sample()},
+  step(dt){
+   if(opacity===goal)return;
+   const delta=dt/(goal ? .14 : .10);
+   opacity=hold||motion.matches?goal:clamp(goal,opacity-delta,opacity+delta)
+  },
+  get alpha(){return ease(opacity)}
+ }
+}
+const cursor=cursorWatcher();
+
 // Edge can restore scroll position while the preference read is pending.
-function bindPage(){
+function bindPage(followCursor){
+cursor.bind(followCursor);
 on(window,'scroll',scroll,true,true);
-on(window,'resize',()=>{cancelGrip();if(drop)setFold(false,true);reflow=true;dirty=true;wake()});
-on(window,'pointermove',ev=>{pointer.x=ev.clientX;pointer.y=ev.clientY;pointer.last=time},true);
+on(window,'resize',()=>{cancelDockGrab();cancelGrip();if(drop)setFold(false,true);reflow=true;dirty=true;wake()});
 for(const name of ['pointerdown','pointerup','touchend','keydown','click'])on(window,name,unlock,true,true);
 on(window,'keydown',ev=>{if(ev.key==='Escape')close()},true);
 on(document,'visibilitychange',()=>{
  previous=0;dirty=true;
  if(document.hidden){
-  cancelGrip();if(drop)setFold(false,true);
+  cancelDockGrab();cancelGrip();if(drop)setFold(false,true);
   cancelAnimationFrame(raf);raf=0;
   dropSound();
   if(flight.live&&!cards.length&&!hasTrips()&&curtain.width>1)releaseStage();
@@ -1730,13 +1997,16 @@ function launch(pref){
  if(ended)return;
  loadLook(pref);
  if(pref?.pwCrewSize===34)crewSize=34;
+ followerCount=pref?.pwFollowerCount;
+ followerOpacity=readOpacity(pref?.pwFollowerOpacity);
+ impulse=pref?.pwImpulse;
  try{
   document.documentElement.append(host);
   mark.title=names.leader+' 和 '+names.helper+' · 收起或展开控制栏';
   setSound(pref?.pwSound!==false);
   const bypass=!!early?.skipped;
   if(bypass)greeting=false;
-  reset();bindPage();readMode();
+  reset();bindPage(pref?.pwFollowCursor);readMode();
   if(early){
    // Paint the full first frame synchronously before removing the temporary paper.
    // If it timed out or was dismissed, never cover the already visible page again.
@@ -1753,12 +2023,12 @@ function startVisible(){
  if(ended||loading||document.hidden)return;
  loading=true;
  document.removeEventListener('visibilitychange',startVisible);
- const prefs=chrome.storage.local.get([edgeKey,'pwCrewSize','pwSound','pwLeaderName','pwHelperName','pwLeaderImage','pwHelperImage']).catch(()=>({}));
+ const prefs=chrome.storage.local.get([edgeKey,'pwFollowCursor','pwFollowerCount','pwFollowerOpacity','pwImpulse','pwCrewSize','pwSound','pwLeaderName','pwHelperName','pwLeaderImage','pwHelperImage']).catch(()=>({}));
  const opening=!auto||(!early?.skipped&&runtime.sendMessage({type:'pw-claim-greeting'}).catch(()=>false));
  Promise.all([prefs,opening]).then(([pref,first])=>{
   if(ended)return;
   greeting=first===true;
-  chrome.storage.onChanged.addListener(soundPreference);
+  chrome.storage.onChanged.addListener(applyPreferenceChanges);
   launch(pref)
  }).catch(()=>close())
 }
@@ -1766,6 +2036,14 @@ if(runtime?.id&&chrome.storage?.local){
  runtime.onMessage?.addListener(stopOnStandby);
  if(document.hidden)on(document,'visibilitychange',startVisible);
  else startVisible()
-}else{localPreview=true;launch()}
+}else{
+ localPreview=true;
+ launch(preview?.preferences);
+ if(preview)on(preview,'change',()=>{
+  const {pwFollowCursor,pwFollowerOpacity,pwImpulse}=preview.preferences;
+  applyPreferenceChanges({pwFollowCursor:{newValue:pwFollowCursor},
+   pwFollowerOpacity:{newValue:pwFollowerOpacity},pwImpulse:{newValue:pwImpulse}},'local')
+ })
+}
 }
 }};

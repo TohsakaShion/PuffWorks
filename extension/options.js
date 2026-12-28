@@ -96,9 +96,12 @@
     scene.fillStyle='rgba(81,73,148,.14)';
     scene.beginPath();scene.ellipse(185,146,68,7,0,0,Math.PI*2);scene.fill();
     draw(roles[0],scene,184,85+1.7*s(2*t),142,t);
-    draw(roles[1],scene,67,63+5*s(2*t+.5),68,t,0);
-    draw(roles[1],scene,283,53+4*s(2.3*t+1.2),73,t,1);
-    draw(roles[1],scene,358,106+5*s(2*t+4.1),81,t,2);
+    const n=count.valueAsNumber;
+    if(n>0) draw(roles[1],scene,67,63+5*s(2*t+.5),68,t,0);
+    if(n>1) draw(roles[1],scene,283,53+4*s(2.3*t+1.2),73,t,1);
+    if(n>2) draw(roles[1],scene,358,106+5*s(2*t+4.1),81,t,2);
+    if(n>3) draw(roles[1],scene,105,122+3*s(2*t+2),49,t,3);
+    if(n>4) draw(roles[1],scene,415,61+4*s(2*t+.7),51,t,4);
     scene.restore();
   }
   let animation=0, last=0;
@@ -117,6 +120,7 @@
     const ctx=role.canvas.getContext('2d');
     ctx.clearRect(0,0,216,216);
     draw(role,ctx,108,108,208,0);
+    if(role.id==='helper') previewCompanions();
     render();
   }
   self.PuffArt.ready.then(()=>portrait(roles[0]));
@@ -274,6 +278,131 @@
     for(const key of Object.keys(defaults))if(Object.hasOwn(changes,key))
       updated[key]=changes[key].newValue??defaults[key];
     apply(updated);
+  });
+
+  // Companion preferences are independent of the host grant and the clone limit.
+  const companionControls = [...document.querySelectorAll('.companion-options input')];
+  const companionDefaults = {
+    pwFollowerCount:3, pwFollowerOpacity:80, pwFollowCursor:true, pwImpulse:100
+  };
+  const companionNote = document.getElementById('companionNote');
+  const companionHint = companionNote.textContent;
+  const preview = document.getElementById('followerPreview');
+  const count = document.getElementById('followerCount');
+  const opacity = document.getElementById('followerOpacity');
+  const sprite = roles[1].canvas;
+  const pending = new Map();
+  // A single illustrated round trip when the slider settles. The real
+  // simulation also accounts for direction, momentum and nearby bodies.
+  const force = document.getElementById('impulse');
+  const quiet = matchMedia('(prefers-reduced-motion: reduce)');
+  const seats = [[41,23,34],[103,40,35],[48,54,28],[117,13,24],[15,44,24]];
+  let previewFrame = 0;
+  function paintCompanions(t) {
+    const ctx = preview.getContext('2d');
+    ctx.clearRect(0,0,preview.width,preview.height);
+    const power = force.valueAsNumber/100;
+    const after = t - .61;
+    const pulse = age => age < 0 ? 0 : Math.exp(-7*age)*Math.sin(19*age);
+    const kick = (pulse(t)*7 - pulse(after)*11)*power;
+    const stretch = 1 + .015*kick;
+    function draw(x,y,w,s=1) {
+      ctx.drawImage(sprite,2*x-w*s,2*y-w/s,2*w*s,2*w/s);
+    }
+    for (let i = count.valueAsNumber-1; i >= 0; --i) {
+      if (i) draw(...seats[i]);
+      else draw(41+kick,23,34,stretch);
+    }
+    if (t >= 0 && after < 0) {
+      const u = t/.61;
+      const f = 4*u*(1-u);
+      const distance = count.valueAsNumber>3 ? 49 : 80;
+      draw(41+kick+distance*f,23-9*f,22*Math.min(1,4*f),1+.12*(1-f));
+    }
+  }
+  force.addEventListener('change',()=>{
+    cancelAnimationFrame(previewFrame);
+    if (quiet.matches || !count.valueAsNumber || !opacity.valueAsNumber) return paintCompanions(-1);
+    const start = performance.now();
+    function frame(now) {
+      const t = Math.max(0,(now-start)/1000);
+      if (t>1.32 || quiet.matches || !count.valueAsNumber) return paintCompanions(-1);
+      paintCompanions(t);
+      previewFrame = requestAnimationFrame(frame);
+    }
+    previewFrame = requestAnimationFrame(frame);
+  });
+  function previewCompanions() {
+    const n = count.valueAsNumber;
+    paintCompanions(-1);
+    preview.style.opacity = String(opacity.valueAsNumber/100);
+    document.getElementById('crewGreeting').textContent = n ? '带着 '+n+' 只' : '和';
+    if (still.matches) render();
+  }
+  function showCompanion(input,value) {
+    const fallback = companionDefaults[input.name];
+    if (input.type==='checkbox') {
+      input.checked = typeof value==='boolean' ? value : fallback;
+    } else {
+      input.value = Number.isInteger(value) && value>=+input.min && value<=+input.max &&
+        value % +input.step===0 ? value : fallback;
+      const text = input.value+(input===count?' 只':'%');
+      input.labels[0].querySelector('span').textContent = text;
+      input.setAttribute('aria-valuetext',text);
+    }
+  }
+  function setCompanions(values) {
+    for (const input of companionControls) {
+      if (Object.hasOwn(values,input.name) && !pending.has(input.name))
+        showCompanion(input,values[input.name]);
+    }
+    previewCompanions();
+  }
+  async function updateCompanion({target:input}) {
+    const key = input.name;
+    const value = input.type==='checkbox' ? input.checked : input.valueAsNumber;
+    showCompanion(input,value);
+    if (input===count || input===opacity) previewCompanions();
+    const task = {};
+    pending.set(key,task);
+    try {
+      await chrome.storage.local.set({[key]:value});
+      if (pending.get(key)!==task) return;
+      companionNote.classList.remove('warning');
+      if (companionNote.textContent!==companionHint) companionNote.textContent = companionHint;
+      status(input===count?'数量已保存，下次开工生效':'已保存，立即生效');
+    } catch {
+      if (pending.get(key)!==task) return;
+      companionNote.classList.add('warning');
+      companionNote.textContent = '鼠标陪伴设置未保存，请重试。';
+      try {
+        const saved = await chrome.storage.local.get(key);
+        if (pending.get(key)===task) {
+          showCompanion(input,saved[key]);
+          previewCompanions();
+        }
+      } catch {}
+    } finally {
+      if (pending.get(key)===task) pending.delete(key);
+    }
+  }
+  for (const input of companionControls) {
+    input.addEventListener(input.type==='checkbox'?'change':'input',updateCompanion);
+  }
+  chrome.storage.onChanged.addListener((changes,area)=>{
+    if (area!=='local') return;
+    const values = {};
+    for (const key of Object.keys(companionDefaults)) {
+      if (Object.hasOwn(changes,key)) values[key] = changes[key].newValue;
+    }
+    if (Object.keys(values).length) setCompanions(values);
+  });
+  chrome.storage.local.get(companionDefaults).then(values=>{
+    setCompanions(values);
+    for (const input of companionControls) input.disabled = false;
+  }).catch(()=>{
+    companionNote.classList.add('warning');
+    companionNote.textContent = '暂时读不到鼠标陪伴设置，请刷新后再试。';
   });
   reflectMode();
   motion();
