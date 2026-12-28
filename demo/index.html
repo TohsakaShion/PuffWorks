@@ -29,12 +29,29 @@
     </div>
   </header>
   <main>
+    <details class="playroom" id="playroom">
+      <summary><span>1.4</span> 调调手感 <small>跟随数量、隐身和分身力度</small></summary>
+      <div class="tuning">
+        <label>鼠标旁的伙伴 <output for="n"></output>
+          <input id="n" type="range" min="0" max="5" value="3">
+        </label>
+        <label>不透明度 <output for="o"></output>
+          <input id="o" type="range" min="0" max="100" step="1" value="80">
+        </label>
+        <label>分身拉扯与撞击 <output for="kick"></output>
+          <input id="kick" type="range" min="0" max="200" step="10" value="100">
+        </label>
+        <label class="check"><input id="hide" type="checkbox" checked>随光标隐身</label>
+        <button type="button" id="try">用这组设置开工</button>
+      </div>
+      <p>改好数量后点「用这组设置开工」，其他设置即时预览。把鼠标停在下方风景横幅上，等光标隐身试试。这些选择仅在本页有效。</p>
+    </details>
     <div class="hero">
       <img id="view" alt="海上有几艘帆船，灯塔立在长满野花的山坡上">
       <div class="front">
         <div class="tags"><span>VOL. 06</span><i></i>风景放映室</div>
         <h1>沿着海岸线</h1>
-        <p>橘子和三只小云的插画之旅</p>
+        <p>橘子和小云的插画之旅</p>
       </div>
       <button type="button" class="heart" aria-label="收藏沿着海岸线" aria-pressed="false">♡</button>
     </div>

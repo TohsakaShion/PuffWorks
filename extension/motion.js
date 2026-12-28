@@ -1,14 +1,22 @@
-// Three free, soft discs in a moving circular boundary. CSS pixels, seconds.
+// Free, soft discs in a moving circular boundary. CSS pixels, seconds.
 // The seed controls initial placement and slow changes in the air current.
 // There are no spring anchors or assigned seats.
-function createCompanions(seed = 0) {
+function createCompanions(seed = 0, count = 3, impulse = 100) {
   const { min, max, sin, cos, hypot, atan2, exp, ceil } = Math;
   const clamp = (v, lo, hi) => min(hi, max(lo, v));
-  const bodies = [0, 1, 2].map(id => ({
+  const length = Number.isInteger(count) ? clamp(count, 0, 5) : 3;
+  const bodies = Array.from({ length }, (_, id) => ({
     id, x: 0, y: 0, vx: 0, vy: 0, strain: 0, rate: 0, angle: 0,
     glow: 0, charge: 0, phase: id * 2.273 + 6.283185 * seed
   }));
   let clock = 0, cx, cy, unit = 28, widthNow, heightNow;
+
+  // Scale only the momentum exchanged with working copies.
+  let strength;
+  function setImpulse(value) {
+    strength = Number.isFinite(value) ? clamp(value, 0, 200) / 100 : 1;
+  }
+  setImpulse(impulse);
 
   function compress(b, nx, ny, speed) {
     if (speed < unit * .69) return;
@@ -21,14 +29,17 @@ function createCompanions(seed = 0) {
   // Successive events within a burst share a finite impulse budget.
   function transfer(i, dx, dy, incoming) {
     const b = bodies[i];
+    if (!b || !strength) return;
     let r = hypot(dx, dy);
     if (!(r > .01)) {
       dx = cos(b.phase + clock); dy = sin(b.phase + clock); r = 1;
     }
     const nx = dx / r, ny = dy / r;
-    const power = 1 / (1 + 2.3 * b.charge);
+    const power = strength / (1 + 2.3 * b.charge);
     const push = unit * (incoming ? -6.45 : 4.95) * power;
     b.vx += nx * push; b.vy += ny * push;
+    const speed = hypot(b.vx, b.vy), cap = unit * 65;
+    if (speed > cap) { b.vx *= cap / speed; b.vy *= cap / speed; }
     // Start the tug on the contact frame, even before the next time step.
     if (cx !== undefined) {
       const x = b.x + nx * push * .012 - cx, y = b.y + ny * push * .012 - cy;
@@ -67,6 +78,7 @@ function createCompanions(seed = 0) {
   }
 
   function advance(dt, px, py, width, height, scale) {
+    if (!length) return;
     unit = scale; widthNow = width; heightNow = height;
     const radius = 3.6 * unit;
     const edge = min(unit * .58, width / 2, height / 2);
@@ -118,9 +130,9 @@ function createCompanions(seed = 0) {
         b.charge *= exp(-h * 12);
       }
       for (let pass = 0; pass < 3; pass++) {
-        separate(bodies[0], bodies[1], unit * 1.035);
-        separate(bodies[1], bodies[2], unit * 1.035);
-        separate(bodies[0], bodies[2], unit * 1.035);
+        for (let gap = 1; gap < length; gap++) {
+          for (let i = 0; i + gap < length; i++) separate(bodies[i], bodies[i + gap], unit * 1.035);
+        }
         for (const b of bodies) {
           const x = b.x - cx, y = b.y - cy, r = hypot(x, y);
           if (r > radius) {
@@ -148,7 +160,7 @@ function createCompanions(seed = 0) {
     }
     cx = tx; cy = ty;
   }
-  return { bodies, advance, absorb, launch };
+  return { bodies, advance, absorb, launch, setImpulse };
 }
 
 // In CSS pixels and seconds. Pointer samples use the browser's millisecond clock.
