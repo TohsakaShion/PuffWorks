@@ -170,7 +170,7 @@ function icon(b,id,label){
  const path=document.createElementNS(svg.namespaceURI,'path');
  svg.setAttribute('viewBox','0 0 24 24');path.setAttribute('d',glyphs[id]);svg.append(path);b.replaceChildren(svg);
 }
-const mark=button('收起或展开控制栏',()=>setFold(true));mark.id='mark';
+const mark=button('收起或展开控制栏',()=>chooseFold(true));mark.id='mark';
 const logo=el('canvas',mark);logo.width=logo.height=72;const lg=logo.getContext('2d');
 function drawMark(){lg.clearRect(0,0,72,72);lg.lineCap='round';puff(lg,36,36,68,0,0,0,0)}
 drawMark();
@@ -296,7 +296,13 @@ function setSound(next,feedback=false){
  startSound(feedback);
  if(feedback)beep('pop',1,true)
 }
+// Another tab can change preferences while this page awaits its greeting.
+let startingPrefs=Object.create(null);
 function applyPreferenceChanges(changes,area){
+ if(area==='local'&&!ended&&startingPrefs){
+  for(const [key,change] of Object.entries(changes))startingPrefs[key]=change.newValue;
+  return
+ }
  if(area==='local'&&!ended){
   if(changes.pwFollowCursor)cursor.set(changes.pwFollowCursor.newValue);
   if(changes.pwFollowerOpacity){
@@ -308,7 +314,12 @@ function applyPreferenceChanges(changes,area){
    group?.setImpulse(impulse)
   }
  }
- if(area==='local'&&!ended&&changes[edgeKey]&&!grip&&!drop){edge=readEdge(changes[edgeKey].newValue);alignHandle()}
+ if(area==='local'&&!ended&&changes[edgeKey]){
+  const next=readEdge(changes[edgeKey].newValue);
+  if(grip)grip.initial=next;
+  else {edge=next;alignHandle()}
+ }
+ if(area==='local'&&!ended&&changes[foldKey])receiveFold(changes[foldKey].newValue);
  if(area!=='local'||!changes.pwSound||ended)return;
  const next=changes.pwSound.newValue!==false;
  if(next!==voice)setSound(next)
@@ -318,9 +329,9 @@ function unlock(ev){
 }
 
 const exit=button('返回网页（Esc）',close);exit.className='primary';exit.textContent='收队';
-// Fold the entire bar into a narrow, page-local handle. The animation has
+// Fold the entire bar into a narrow handle. The animation has
 // its own clock so it remains operable even while construction is paused.
-const fold=button('收至屏幕右侧',()=>setFold(true));
+const fold=button('收至屏幕右侧',()=>chooseFold(true));
 fold.id='fold';icon(fold,'fold','收至屏幕右侧');
 dock.id='crew-controls';
 const handle=el('button',root);handle.id='handle';handle.type='button';handle.hidden=true;
@@ -339,7 +350,7 @@ function drawPeek(){
 
 // A click opens the controls. A drag previews an edge, or lifts out a helper.
 // Only a deliberate drop on an edge changes the user's saved position.
-const dockPhysics=createDockPhysics(),edgeKey='pwDockEdge';
+const dockPhysics=createDockPhysics(),edgeKey='pwDockEdge',foldKey='pwDockFolded';
 let edge=null,grip=null,drop=null,dropFrame=0,dragged=false;
 const dropDot=el('canvas',root),dropMat=el('div',root);
 dropDot.id='drop-dot';dropMat.id='drop-mat';
@@ -419,7 +430,7 @@ function bloom(b,now){
   flight.layout=true;
   if(hold){dirty=true;wake()}
  }
- if(t>=458)setFold(false,true)
+ if(t>=458)setFold(folded,true)
 }
 function dropTick(now){
  if(!drop||ended)return;
@@ -475,7 +486,7 @@ function cancelGrip(){
  if(!grip)return;
  const g=grip;grip=null;
  if(handle.hasPointerCapture(g.id))handle.releasePointerCapture(g.id);
- edge=g.initial;resetDrop();alignHandle();handle.style.transform=''
+ edge=g.initial;resetDrop();alignHandle();handle.style.transform='';syncFold()
 }
 on(handle,'pointerdown',e=>{
  if(!e.isPrimary||e.button!==0||grip||drop)return;
@@ -491,9 +502,10 @@ on(handle,'pointerup',e=>{
  if(!grip||grip.id!==e.pointerId)return;
  dragTo(e);
  const g=grip;grip=null;
- if(!dragged)return;
+ if(!dragged){syncFold();return}
  e.preventDefault();e.stopPropagation();
- if(!g.loose){handle.style.transform=handle.style.opacity='';saveEdge();return}
+ if(!g.loose){handle.style.transform=handle.style.opacity='';saveEdge();syncFold();return}
+ rememberFold(false);
  alignHandle();moveDock(0,0);
  if(matchMedia('(prefers-reduced-motion: reduce)').matches){setFold(false,true);return}
  handle.inert=true;
@@ -508,7 +520,7 @@ on(window,'blur',cancelGrip);
 on(handle,'click',e=>{
  e.stopPropagation();
  if((dragged&&e.detail)||drop||grip){e.preventDefault();return}
- setFold(false)
+ chooseFold(false)
 });
 on(handle,'keydown',e=>{
  if(grip||drop||e.altKey||e.ctrlKey||e.metaKey||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;
@@ -572,8 +584,9 @@ function dockOrigin(stamp=time,bob=0){
  const p=dockPos,move=greeting?step(stamp,1.56,2.85):1;
  const x=(width-p.w)/2+p.x+(width>730?-48:34);
  const y=width>730?height-69+p.y:p.top-47+p.y;
- return [mix(mix(width/2,max(width>730?48:38,x),move),targetX(),tuck),
-         mix(mix(height/2+10,y,move)+bob,targetY(),tuck)]
+ // The greeting flies directly to the handle if the bar starts folded.
+ return [mix(width/2,mix(max(width>730?48:38,x),targetX(),tuck),move),
+         mix(height/2+10,mix(y,targetY(),tuck),move)+bob*(1-tuck*move)]
 }
 function returnDock(vx=0,vy=0,angle=0){
  cancelAnimationFrame(springFrame);springFrame=0;
@@ -609,7 +622,8 @@ function cancelDockGrab(){
   clearTimeout(g.timer);delete dock.dataset.grabbing;
   if(dock.hasPointerCapture(g.id))dock.releasePointerCapture(g.id)
  }
- if(!ended&&!dockPos.free)moveDock(0,0)
+ if(!ended&&!dockPos.free)moveDock(0,0);
+ if(g)syncFold()
 }
 on(dock,'pointerdown',e=>{
  if(!e.isPrimary||e.button!==0||dockGrab||foldFrame||drop||tuck||e.target.closest('button'))return;
@@ -633,6 +647,7 @@ on(dock,'pointerup',e=>{
  if(!g||e.pointerId!==g.id)return;
  dragDock(e);e.preventDefault();e.stopPropagation();
  clearTimeout(g.timer);dockGrab=null;delete dock.dataset.grabbing;
+ if(foldPending){syncFold();return}
  if(!g.active||dockPos.free)return;
  const v=dockPhysics.velocity(g.points,e.timeStamp);
  returnDock(v.vx*.065,v.vy*.065,g.angle)
@@ -653,7 +668,33 @@ function placeFold(fraction){
  flight.layout=true;
  if(hold&&!ended){dirty=true;wake()}
 }
+// Remember the user's choice, not an intermediate frame of a fold or throw.
+// Preview pages use only their own tab. Extension tabs share local storage.
+let folded=false,foldPending=false;
+function rememberFold(next){
+ folded=next;foldPending=false;
+ try{
+  if(localPreview)sessionStorage.setItem(previewKey+'-folded',next?'1':'0');
+  else if(runtime?.id)chrome.storage.local.set({[foldKey]:next}).catch(()=>{})
+ }catch{ /* The handle still works if storage is unavailable. */ }
+}
+function chooseFold(next){
+ rememberFold(next);
+ setFold(next)
+}
+function syncFold(){
+ if(!foldPending||ended||grip||dockGrab||drop)return;
+ setFold(folded,true)
+}
+function receiveFold(value){
+ const next=value===true;
+ if(next===folded)return;
+ folded=next;foldPending=true;
+ // Do not interrupt a local drag or replay the animation in other tabs.
+ syncFold()
+}
 function setFold(collapsed,instant=false){
+ foldPending=false;
  cancelDockGrab();cancelGrip();resetDrop();alignHandle();
  cancelAnimationFrame(foldFrame);
  modeNote.hidden=true;
@@ -948,10 +989,13 @@ function align(){
 function reset(){
  clearFeed();dock.hidden=false;intro=greeting?1.95:0;
  reflow=dirty=finished=false;moveAt=-1000;
- if(tuck||foldFrame)setFold(false,true);curtain.style.opacity='0';
+ curtain.style.opacity='0';
  time=0;seen=new WeakMap();previous=0;lastEffect=-1;pointer.last=-200;
  group=self.createCompanions(Math.random(),followerCount,impulse);
- size();assign(true);stepBuddies(.01);
+ size();
+ // Apply the saved state after measuring the bar, before the first paint.
+ if(folded||tuck||foldFrame||drop)setFold(folded,true);
+ assign(true);stepBuddies(.01);
  update();
  runtime?.onMessage?.addListener(stopOnStandby);
  prepareFeed();
@@ -1378,17 +1422,17 @@ function quietOrbit(d){
 
 const stageInk=ink;
 function drawLeader(ink=stageInk,stamp=time){
- if(tuck>=1)return;
+ if(tuck>=1&&(!greeting||stamp>=2.85))return;
  const time=stamp;
  const move=greeting?step(time,1.56,2.85):1,end=step(time,finish,finish+.56);
  const big=clamp(min(width*.245,height*.218),90,171);
  const s=width>730?81:60;
  const [x,y]=dockOrigin(time,3.5*sin(4*time));
- const h=mix(mix(big,s,move),22,tuck),w=h*.832;
+ const h=mix(big,mix(s,22,tuck),move),w=h*.832;
  ink.save();ink.shadowColor='#40376638';ink.shadowBlur=3;ink.shadowOffsetY=2;
  sprite(ink,'leader',x,y,h,time);ink.restore();
  for(let k=0;k<6;k++)star(ink,x+w*.57*cos(k*1.047+time*.25),y+.44*h*sin(k*1.047+time*.25),(.036+.016*sin(4*time+k))*h,k%2?'#ffbc47':'#b18fe1');
- if(tuck>.06)return;
+ if(tuck>.06&&(!greeting||time>=1.82))return;
  if(greeting&&time<1.82){
   const text=names.helper+'，开工啦！';ink.save();ink.globalAlpha=1-step(time,1.52,1.82);ink.font='bold '+clamp(big*.112,15,19)+'px "Microsoft YaHei UI",sans-serif';
   const tw=min(max(65,width-24),ink.measureText(text).width+32),by=y-h*.5-51;
@@ -1973,13 +2017,13 @@ const cursor=cursorWatcher();
 function bindPage(followCursor){
 cursor.bind(followCursor);
 on(window,'scroll',scroll,true,true);
-on(window,'resize',()=>{cancelDockGrab();cancelGrip();if(drop)setFold(false,true);reflow=true;dirty=true;wake()});
+on(window,'resize',()=>{cancelDockGrab();cancelGrip();if(drop||foldFrame)setFold(folded,true);reflow=true;dirty=true;wake()});
 for(const name of ['pointerdown','pointerup','touchend','keydown','click'])on(window,name,unlock,true,true);
 on(window,'keydown',ev=>{if(ev.key==='Escape')close()},true);
 on(document,'visibilitychange',()=>{
  previous=0;dirty=true;
  if(document.hidden){
-  cancelDockGrab();cancelGrip();if(drop)setFold(false,true);
+  cancelDockGrab();cancelGrip();if(drop||foldFrame)setFold(folded,true);
   cancelAnimationFrame(raf);raf=0;
   dropSound();
   if(flight.live&&!cards.length&&!hasTrips()&&curtain.width>1)releaseStage();
@@ -1992,7 +2036,12 @@ on(document,'visibilitychange',()=>{
 on(window,'pagehide',close);
 window[key]=close;
 function launch(pref){
+ startingPrefs=null;
  edge=readEdge(pref?.[edgeKey]);
+ folded=pref?.[foldKey]===true;
+ if(localPreview){
+  try{folded=sessionStorage.getItem(previewKey+'-folded')==='1'}catch{}
+ }
  if(ended)return;
  loadLook(pref);
  if(pref?.pwCrewSize===34)crewSize=34;
@@ -2022,13 +2071,13 @@ function startVisible(){
  if(ended||loading||document.hidden)return;
  loading=true;
  document.removeEventListener('visibilitychange',startVisible);
- const prefs=chrome.storage.local.get([edgeKey,'pwFollowCursor','pwFollowerCount','pwFollowerOpacity','pwImpulse','pwCrewSize','pwSound','pwLeaderName','pwHelperName','pwLeaderImage','pwHelperImage']).catch(()=>({}));
+ chrome.storage.onChanged.addListener(applyPreferenceChanges);
+ const prefs=chrome.storage.local.get([edgeKey,foldKey,'pwFollowCursor','pwFollowerCount','pwFollowerOpacity','pwImpulse','pwCrewSize','pwSound','pwLeaderName','pwHelperName','pwLeaderImage','pwHelperImage']).catch(()=>({}));
  const opening=!auto||(!early?.skipped&&runtime.sendMessage({type:'pw-claim-greeting'}).catch(()=>false));
  Promise.all([prefs,opening]).then(([pref,first])=>{
   if(ended)return;
   greeting=first===true;
-  chrome.storage.onChanged.addListener(applyPreferenceChanges);
-  launch(pref)
+  launch(Object.assign(pref,startingPrefs))
  }).catch(()=>close())
 }
 if(runtime?.id&&chrome.storage?.local){
